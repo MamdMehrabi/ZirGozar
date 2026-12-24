@@ -3,7 +3,7 @@
 
 set -Eeuo pipefail
 
-readonly XRAY_VERSION="v26.3.27"
+readonly XRAY_VERSION="v26.11.9"
 readonly REPOSITORY="XTLS/Xray-core"
 readonly ASSETS_DIR="internal/xray/assets"
 
@@ -68,6 +68,12 @@ cp "$tmp_dir/extracted/$binary_name" "$ASSETS_DIR/$directory/"
 
 if [[ "$platform" != "windows" ]]; then
     chmod +x "$ASSETS_DIR/$directory/$binary_name"
+else
+    if [[ ! -f "$tmp_dir/extracted/wintun.dll" ]]; then
+        echo "Expected Wintun library not found in release archive: wintun.dll" >&2
+        exit 1
+    fi
+    cp "$tmp_dir/extracted/wintun.dll" "$ASSETS_DIR/$directory/"
 fi
 
 for asset in geoip.dat geosite.dat; do

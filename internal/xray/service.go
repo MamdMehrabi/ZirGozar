@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -103,7 +102,7 @@ func (s *Service) startWithConfig(binaryPath, rawConfig string, outboundTags []s
 		return fmt.Errorf("xray: write private config: %w", err)
 	}
 	validateCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	err = exec.CommandContext(validateCtx, binaryPath, "run", "-test", "-c", configPath).Run()
+	err = xrayCommandContext(validateCtx, binaryPath, "run", "-test", "-c", configPath).Run()
 	timedOut := errors.Is(validateCtx.Err(), context.DeadlineExceeded)
 	cancel()
 	if err != nil {
@@ -125,6 +124,17 @@ func (s *Service) StartWithURI(binaryPath, proxyURI, mode, proxyAddress string) 
 	config, err := configFromURIWithOptions(proxyURI, mode, proxyAddress)
 	if err != nil {
 		return err
+	}
+	if mode == "tunnel" {
+		if binaryPath == "" {
+			binaryPath, err = DefaultBinaryPath()
+			if err != nil {
+				return err
+			}
+		}
+		if err := checkTunnelPrerequisites(binaryPath); err != nil {
+			return err
+		}
 	}
 	return s.startWithConfig(binaryPath, config, configuredOutboundTags(config))
 }
@@ -201,7 +211,7 @@ func (s *Service) Traffic() (TrafficStats, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, binaryPath, "api", "statsquery", "-server", apiAddress, "-pattern", "outbound>>>").CombinedOutput()
+	output, err := xrayCommandContext(ctx, binaryPath, "api", "statsquery", "-server", apiAddress, "-pattern", "outbound>>>").CombinedOutput()
 	if err != nil {
 		return TrafficStats{}, fmt.Errorf("xray: query traffic stats: %w: %s", err, strings.TrimSpace(string(output)))
 	}

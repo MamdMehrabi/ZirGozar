@@ -73,4 +73,23 @@ func TestConfigFromURIUsesZirGozarTunnelName(t *testing.T) {
 	if got := settings["name"]; got != "zirgozar0" {
 		t.Fatalf("tunnel settings.name = %v, want %q", got, "zirgozar0")
 	}
+	if got := settings["autoOutboundsInterface"]; got != "auto" {
+		t.Fatalf("tunnel settings.autoOutboundsInterface = %v, want %q", got, "auto")
+	}
+	routes, ok := settings["autoSystemRoutingTable"].([]any)
+	if !ok || len(routes) != 2 || routes[0] != "0.0.0.0/0" || routes[1] != "::/0" {
+		t.Fatalf("tunnel settings.autoSystemRoutingTable = %#v", settings["autoSystemRoutingTable"])
+	}
+	gateways, ok := settings["gateway"].([]any)
+	if !ok || len(gateways) != 2 {
+		t.Fatalf("tunnel settings.gateway = %#v", settings["gateway"])
+	}
+	dns, ok := settings["dns"].([]any)
+	if !ok || len(dns) != 2 {
+		t.Fatalf("tunnel settings.dns = %#v", settings["dns"])
+	}
+	leaks, ok := settings["autoSystemWfpBlockLeak"].([]any)
+	if !ok || len(leaks) != 2 {
+		t.Fatalf("tunnel settings.autoSystemWfpBlockLeak = %#v", settings["autoSystemWfpBlockLeak"])
+	}
 }

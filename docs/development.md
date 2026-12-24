@@ -62,7 +62,7 @@ go test ./...
 go vet ./...
 ```
 
-`npm run build` includes the TypeScript check before creating Vite's production output. The GitHub Actions workflow builds Linux and macOS targets; Windows packaging is not currently configured.
+`npm run build` includes the TypeScript check before creating Vite's production output. The GitHub Actions workflow builds Linux, macOS, and Windows targets.
 
 ## Frontend dependency recovery
 

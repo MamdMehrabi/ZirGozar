@@ -54,11 +54,14 @@ func configFromURIWithOptions(rawURI, mode, proxyAddress string) (string, error)
 		inbound = map[string]any{
 			"protocol": "tun",
 			"settings": map[string]any{
-				"name":       "zirgozar0",
-				"MTU":        1500,
-				"Address":    []string{"172.19.0.1/30"},
-				"Gateway":    []string{"172.19.0.2"},
-				"EnableIPv6": false,
+				"name":                   "zirgozar0",
+				"desc":                   "ZirGozar",
+				"mtu":                    1500,
+				"gateway":                []string{"172.19.0.1/30", "fd00:172:19::1/126"},
+				"dns":                    []string{"1.1.1.1", "8.8.8.8"},
+				"autoSystemRoutingTable": []string{"0.0.0.0/0", "::/0"},
+				"autoOutboundsInterface": "auto",
+				"autoSystemWfpBlockLeak": []string{"dns", "misconfigtun"},
 			},
 			"tag": "local-tun",
 		}

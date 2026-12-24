@@ -935,7 +935,7 @@ export function Dashboard() {
                     <label className="field field--short"><span>Port</span><input type="number" min="1" max="65535" value={lanPort} onChange={(event) => setLanPort(event.target.value)} disabled={busy || isRunning} /></label>
                     <small className="field-help">LAN sharing exposes an unauthenticated SOCKS5 listener on your private network. Use only a trusted network; do not enable router port forwarding.</small>
                   </div>
-                ) : <p className="helper-note setting-address">TUN mode requires platform permissions and may need system network configuration. If startup fails, check the Xray log output.</p>)}
+                ) : <p className="helper-note setting-address">TUN mode routes all system traffic through Xray and requires administrator/root privileges. System routes are restored when the tunnel stops.</p>)}
               </section>
               <section className="settings-group">
                 <div className="settings-group__heading"><div><h2>Xray runtime</h2><p>Runtime information available to this installation.</p></div></div>

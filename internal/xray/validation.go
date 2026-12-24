@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"time"
 )
 
@@ -49,7 +48,7 @@ func ValidateConfigFile(binaryPath, configPath string) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, binaryPath, "run", "-test", "-c", configPath)
+	command := xrayCommandContext(ctx, binaryPath, "run", "-test", "-c", configPath)
 	if err := command.Run(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return fmt.Errorf("%w: Xray validation timed out", ErrInvalidConfig)

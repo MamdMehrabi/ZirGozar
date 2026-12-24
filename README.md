@@ -13,7 +13,7 @@ There are no verified screenshots of the current application in the repository y
 ### Connection
 
 - Start and stop one managed Xray process; the UI polls the Go backend for process state.
-- Choose local proxy, LAN-share, or TUN mode for URI-generated profiles.
+- Choose local proxy, LAN-share, or TUN mode for URI-generated profiles. TUN mode routes system traffic through Xray and requires administrator/root privileges; on Windows the bundled `wintun.dll` is used.
 - Check a selected URI server with a TCP reachability probe. This is not a full protocol handshake or an end-to-end VPN test.
 - Switch a selected URI profile while connected by stopping the current process before starting the new one.
 - Import local Xray JSON files and validate them with the bundled Xray core before saving and again before launch.
@@ -40,9 +40,7 @@ There are no verified screenshots of the current application in the repository y
 
 ## Platform support
 
-The checked-in Xray runtime asset is for **Linux amd64**. The build workflow also has Linux and macOS jobs; `scripts/download-xray.sh` fetches the matching Xray release asset for supported Linux amd64/arm64 and macOS amd64/arm64 build hosts. These downloads are build-time steps.
-
-Windows is not currently covered by the repository's asset-download script or CI build workflow. Although parts of the Go runtime recognize Windows targets, ZirGozar does not claim a supported Windows distribution yet. Linux desktop builds require GTK 3 and WebKit2GTK 4.1 development libraries.
+The checked-in Xray runtime asset is for **Linux amd64**. `scripts/download-xray.sh` fetches the matching Xray release asset for supported Linux amd64/arm64, macOS amd64/arm64, and Windows amd64 build hosts; on Windows it also bundles `wintun.dll` for TUN mode. These downloads are build-time steps, and the release workflow includes Linux, macOS, and Windows build jobs.
 
 ## Installation
 
@@ -52,6 +50,38 @@ To add a launcher for the current Linux user after building:
 
 ```bash
 ./scripts/install-linux-desktop.sh
+```
+
+### Linux TUN permissions
+
+TUN mode needs `CAP_NET_ADMIN` (and `CAP_NET_RAW` on older kernels) for both the ZirGozar process and the extracted Xray executable. There are two ways to grant it:
+
+**Option 1 — run the app as root (simplest):**
+
+```bash
+sudo ./build/bin/zirgozar
+```
+
+**Option 2 — grant file capabilities to the app and cached Xray binary (recommended; no full root):**
+
+Launch ZirGozar once (with local proxy mode) so it extracts the Xray runtime to the cache, then run:
+
+```bash
+sudo setcap 'cap_net_admin,cap_net_raw+ep' ./build/bin/zirgozar
+sudo setcap 'cap_net_admin,cap_net_raw+ep' "$HOME/.cache/zirgozar/xray-v26.11.9/linux-amd64/xray"
+```
+
+Verify the capabilities with:
+
+```bash
+getcap ./build/bin/zirgozar "$HOME/.cache/zirgozar/xray-v26.11.9/linux-amd64/xray"
+```
+
+Then restart ZirGozar normally (the desktop launcher works without `sudo`). Rebuilds overwrite `build/bin/zirgozar`, and Xray upgrades use a new cache directory, so re-run the two `setcap` commands after rebuilding or upgrading Xray. To remove the capabilities later:
+
+```bash
+sudo setcap -r ./build/bin/zirgozar
+sudo setcap -r "$HOME/.cache/zirgozar/xray-v26.11.9/linux-amd64/xray"
 ```
 
 ## Quick start
@@ -64,7 +94,7 @@ To add a launcher for the current Linux user after building:
 6. Confirm the status says **Connected**. This indicates that the Xray process is running; it does not prove that the remote endpoint is reachable or that system-wide traffic is routed through it.
 7. Review **Logs** if startup fails. Choose **Disconnect** to stop the process.
 
-The application does not create server access credentials or provide a remote endpoint. TUN mode can require platform-specific permissions. LAN mode exposes an unauthenticated SOCKS5 listener on the selected private interface; use it only on a trusted network.
+The application does not create server access credentials or provide a remote endpoint. TUN mode requires administrator/root privileges and changes system routes while connected. LAN mode exposes an unauthenticated SOCKS5 listener on the selected private interface; use it only on a trusted network.
 
 ## Development setup
 
@@ -148,7 +178,8 @@ The frontend is a Wails webview. `app.go` exposes the application API, while `in
 | JSON import rejected | The file must be a valid Xray JSON object accepted by the bundled core. Check syntax and compatibility with the included Xray version. |
 | Connection starts but the endpoint is unreachable | **Connected** means the local Xray process is running. Check the endpoint, credentials, DNS, firewall, and recent output on the Logs page. The server test only measures TCP reachability. |
 | No traffic counters | Stats are available only when the running config exposes Xray's stats API. Imported JSON configurations may not have the instrumentation enabled. |
-| TUN startup fails | TUN interfaces and routing can require administrator permissions and platform-specific setup. Use Logs to inspect Xray output. |
+| TUN startup fails on Linux | Grant tunnel permissions as described in [Linux TUN permissions](#linux-tun-permissions): run with `sudo`, or apply `setcap` to both the ZirGozar binary and the cached Xray binary. Use Logs to inspect Xray output. |
+| TUN startup fails on Windows | Run ZirGozar as Administrator and make sure `wintun.dll` was bundled next to the extracted `xray.exe` (`bash scripts/download-xray.sh`, then rebuild). Use Logs to inspect Xray output. |
 | Frontend/backend calls fail | Re-run `wails generate module`, then build the frontend and desktop app again. |
 | Linux desktop build fails | Install the GTK 3 and WebKit2GTK 4.1 development packages listed above, then retry. |
 
@@ -158,7 +189,7 @@ ZirGozar starts the Xray executable locally. It does not encrypt profile data in
 
 ## Known limitations and roadmap
 
-Implemented behavior and current limitations are recorded in [the roadmap](./docs/roadmap.md). In particular, Windows packaging, published releases, persistent log files, subscription auto-refresh, and platform-specific TUN setup are not currently provided.
+Implemented behavior and current limitations are recorded in [the roadmap](./docs/roadmap.md). In particular, published releases, persistent log files, subscription auto-refresh, and broader platform-specific TUN testing are not currently provided.
 
 ## Contributing
 

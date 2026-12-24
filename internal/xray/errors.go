@@ -16,4 +16,6 @@ var (
 	ErrInvalidConfig = errors.New("xray: invalid config path")
 	// ErrStatsUnavailable is returned when traffic stats are not configured.
 	ErrStatsUnavailable = errors.New("xray: traffic stats unavailable")
+	// ErrTunnelUnavailable is returned when TUN mode cannot start on this system.
+	ErrTunnelUnavailable = errors.New("xray: TUN mode unavailable")
 )

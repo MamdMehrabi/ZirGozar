@@ -41,7 +41,7 @@ func (p *Process) Start(binaryPath, configPath string, logHandler func(string)) 
 		return errors.Join(ErrInvalidConfig, err)
 	}
 
-	cmd := exec.Command(binaryPath, "run", "-c", configPath)
+	cmd := xrayCommand(binaryPath, "run", "-c", configPath)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return errors.Join(ErrStartFailed, err)
