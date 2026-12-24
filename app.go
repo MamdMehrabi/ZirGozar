@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/MamdMehrabi/zirgozar/internal/location"
 	"github.com/MamdMehrabi/zirgozar/internal/xray"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -133,6 +134,10 @@ func (a *App) StartXrayWithURI(binaryPath, proxyURI, mode, proxyAddress string) 
 // GetTrafficStats returns cumulative Xray outbound traffic and current rates.
 func (a *App) GetTrafficStats() (xray.TrafficStats, error) {
 	return a.xray.Traffic()
+}
+
+func (a *App) LookupEgressLocation(mode, proxyAddress, configPath string) (location.Result, error) {
+	return location.Lookup(mode, proxyAddress, configPath)
 }
 
 func (a *App) OpenTelegramChannel() {

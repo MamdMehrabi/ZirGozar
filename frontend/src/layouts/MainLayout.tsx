@@ -61,51 +61,40 @@ export function MainLayout({
 }: MainLayoutProps) {
   return (
     <main className="app-shell" data-theme={theme}>
-      <aside className="sidebar">
+      <header className="app-topbar">
         <div className="brand">
-          <div className="brand-mark" aria-hidden="true"><span /><span /></div>
+          <img className="brand-logo" src="/zirgozar-icon.png" alt="" />
           <div><strong>ZirGozar</strong><small>XRAY CLIENT</small></div>
         </div>
-        <div className="sidebar-label">Workspace</div>
-        <nav className="nav-list" aria-label="Main navigation">
-          {pages.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`nav-item ${page === item.id ? "nav-item--active" : ""}`}
-              aria-current={page === item.id ? "page" : undefined}
-              onClick={() => onNavigate(item.id)}
-            >
-              <Icon name={item.icon} />
-              <span>{item.label}</span>
-              {item.id === "logs" && logCount > 0 && <span className="nav-count">{logCount}</span>}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className={`sidebar-connection ${isRunning ? "sidebar-connection--on" : ""}`}>
-            <span className={`connection-dot ${isRunning ? "connection-dot--on" : ""}`} />
-            <span>{statusLabel}</span>
-            <small>{isRunning ? "Xray core active" : "Xray core idle"}</small>
-          </div>
-          <div className="sidebar-version">ZirGozar · Desktop</div>
-        </div>
-      </aside>
-
-      <div className="main-column">
-        <header className="app-topbar">
-          <div className="breadcrumb"><span>ZirGozar</span><span className="breadcrumb-separator">/</span><strong>{pages.find((item) => item.id === page)?.label}</strong></div>
+        <div className="app-topbar__right">
           <div className="topbar-status" role="status" aria-live="polite">
             <span className={`connection-dot ${isRunning ? "connection-dot--on" : ""}`} />
             {statusLabel}
           </div>
-        </header>
+        </div>
+      </header>
+      <div className="main-column">
         <div className="page-scroll" aria-busy={loading}>
-          {loading ? (
-            <div className="page-loading"><span className="loading-spinner" />Connecting to the local runtime…</div>
-          ) : children}
+          {loading ? <div className="page-loading"><span className="loading-spinner" />Connecting to the local runtime…</div> : children}
         </div>
       </div>
+      <nav className="nav-list" aria-label="Main navigation">
+        {pages.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`nav-item ${page === item.id ? "nav-item--active" : ""}`}
+            aria-current={page === item.id ? "page" : undefined}
+            aria-label={item.label}
+            title={item.label}
+            onClick={() => onNavigate(item.id)}
+          >
+            <Icon name={item.icon} />
+            <span>{item.label}</span>
+            {item.id === "logs" && logCount > 0 && <span className="nav-count">{logCount}</span>}
+          </button>
+        ))}
+      </nav>
     </main>
   );
 }

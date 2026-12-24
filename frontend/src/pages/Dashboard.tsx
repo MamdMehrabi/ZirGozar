@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   FetchSubscription,
   GetClipboardText,
   GetConnectionStatus,
   GetLANAddresses,
+  LookupEgressLocation,
   GetTrafficStats,
   GetXrayBinaryPath,
   OpenTelegramChannel,
@@ -17,6 +18,8 @@ import {
 } from "../../wailsjs/go/main/App";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import { MainLayout } from "../layouts/MainLayout";
+import type { GlobeLocation } from "../components/WorldMap";
+import { CountryFlag } from "../components/flags";
 import { useAppStore } from "../store/app";
 
 interface TrafficStats {
@@ -26,9 +29,22 @@ interface TrafficStats {
   downloadBytesPerSecond: number;
 }
 
+interface EgressLocation extends GlobeLocation {
+  ip: string;
+  country: string;
+  countryCode: string;
+  city: string;
+  region: string;
+  isp: string;
+}
+
+type LocationStatus = "idle" | "loading" | "ready" | "unavailable";
+
 type ConnectionMode = "proxy" | "lan" | "tunnel";
 type PageId = "home" | "profiles" | "logs" | "settings" | "about";
 type ThemeId = "blue" | "graphite" | "aurora" | "ember";
+
+const WorldMap = lazy(() => import("../components/WorldMap").then((module) => ({ default: module.WorldMap })));
 
 interface ConnectionNode {
   id: string;
@@ -66,10 +82,10 @@ const legacyStorageKeys = {
 };
 
 const themes: { id: ThemeId; name: string; color: string }[] = [
-  { id: "blue", name: "Midnight blue", color: "#78aef8" },
-  { id: "graphite", name: "Graphite", color: "#a8c9c4" },
-  { id: "aurora", name: "Aurora", color: "#6bd4b2" },
-  { id: "ember", name: "Ember", color: "#e9ae69" },
+  { id: "blue", name: "Ocean blue", color: "#86aaff" },
+  { id: "graphite", name: "Soft lilac", color: "#b6a7ef" },
+  { id: "aurora", name: "Fresh mint", color: "#70d7b4" },
+  { id: "ember", name: "Warm coral", color: "#ffad82" },
 ];
 
 const emptyTraffic: TrafficStats = {
@@ -194,6 +210,10 @@ function Icon({ name }: { name: string }) {
       return <svg {...common}><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></svg>;
     case "layers":
       return <svg {...common}><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5M3 16l9 5 9-5" /></svg>;
+    case "network":
+      return <svg {...common}><circle cx="12" cy="5" r="2.5" /><circle cx="5" cy="18" r="2.5" /><circle cx="19" cy="18" r="2.5" /><path d="m10.8 7.2-4.5 8.6M13.2 7.2l4.5 8.6M7.5 18h9" /></svg>;
+    case "power":
+      return <svg {...common}><path d="M12 2v10" /><path d="M6.2 5.8a8 8 0 1 0 11.6 0" /></svg>;
     case "list":
       return <svg {...common}><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6h.01M4 12h.01M4 18h.01" /></svg>;
     case "settings":
@@ -240,7 +260,10 @@ export function Dashboard() {
   const [busyAction, setBusyAction] = useState<"connecting" | "disconnecting" | "switching">("connecting");
   const [error, setError] = useState("");
   const [traffic, setTraffic] = useState<TrafficStats>(emptyTraffic);
+  const [trafficHistory, setTrafficHistory] = useState<number[]>(() => Array(24).fill(0));
   const [statsUnavailable, setStatsUnavailable] = useState(false);
+  const [egressLocation, setEgressLocation] = useState<EgressLocation | null>(null);
+  const [locationStatus, setLocationStatus] = useState<LocationStatus>("idle");
   const [logs, setLogs] = useState<string[]>([]);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
   const [editorName, setEditorName] = useState("");
@@ -253,11 +276,19 @@ export function Dashboard() {
   const [pingingNodeId, setPingingNodeId] = useState<string | null>(null);
   const [pingResult, setPingResult] = useState<{ nodeId: string; latency: number | null } | null>(null);
   const refreshInFlight = useRef(false);
+  const locationRequestId = useRef(0);
   const selectedProfile = profiles.find((profile) => profile.id === selectedProfileId) ?? null;
   const selectedNode = selectedProfile?.nodes.find((node) => node.id === selectedProfile.selectedNodeId) ?? null;
   const isRunning = connectionStatus === "running";
   const usesImportedConfig = Boolean(selectedProfile?.configPath);
   const isLanPortValid = /^\d+$/.test(lanPort) && Number(lanPort) >= 1 && Number(lanPort) <= 65535;
+  const trafficPeak = Math.max(1, ...trafficHistory);
+  const trafficLine = trafficHistory.map((sample, index) => {
+    const x = (index / (trafficHistory.length - 1)) * 100;
+    const y = 29 - (sample / trafficPeak) * 23;
+    return `${x},${y}`;
+  }).join(" ");
+  const hasTrafficSamples = trafficHistory.some((sample) => sample > 0);
 
   async function refreshDashboard() {
     if (refreshInFlight.current) return;
@@ -267,11 +298,14 @@ export function Dashboard() {
       setConnectionStatus(status);
       if (status !== "running") {
         setTraffic(emptyTraffic);
+        setTrafficHistory((samples) => [...samples.slice(1), 0]);
         setStatsUnavailable(false);
         return;
       }
       try {
-        setTraffic(await GetTrafficStats());
+        const nextTraffic = await GetTrafficStats();
+        setTraffic(nextTraffic);
+        setTrafficHistory((samples) => [...samples.slice(1), Math.max(nextTraffic.downloadBytesPerSecond, nextTraffic.uploadBytesPerSecond)]);
         setStatsUnavailable(false);
       } catch {
         setStatsUnavailable(true);
@@ -281,6 +315,26 @@ export function Dashboard() {
       setError(`Could not read the Xray connection state: ${String(reason)}`);
     } finally {
       refreshInFlight.current = false;
+    }
+  }
+
+  async function lookupEgressLocation(profile = selectedProfile) {
+    const requestId = ++locationRequestId.current;
+    setEgressLocation(null);
+    setLocationStatus("loading");
+    try {
+      const result = await LookupEgressLocation(
+        profile?.configPath ? "config" : connectionMode,
+        connectionAddress(),
+        profile?.configPath ?? "",
+      );
+      if (requestId !== locationRequestId.current) return;
+      setEgressLocation(result);
+      setLocationStatus("ready");
+    } catch {
+      if (requestId !== locationRequestId.current) return;
+      setEgressLocation(null);
+      setLocationStatus("unavailable");
     }
   }
 
@@ -312,6 +366,18 @@ export function Dashboard() {
       window.clearInterval(timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (connectionStatus === "running") {
+      if (locationStatus === "idle") void lookupEgressLocation();
+      return;
+    }
+    if (locationStatus !== "idle") {
+      locationRequestId.current += 1;
+      setEgressLocation(null);
+      setLocationStatus("idle");
+    }
+  }, [connectionStatus, locationStatus]);
 
   useEffect(() => {
     try {
@@ -627,32 +693,49 @@ export function Dashboard() {
                 <button className="button button--quiet" type="button" onClick={() => changePage("profiles")}>Manage profiles <Icon name="arrow" /></button>
               </div>
 
-              <section className={`connection-card ${isRunning ? "connection-card--connected" : ""}`} aria-labelledby="connection-title">
-                <div className="connection-card__top">
-                  <div className={`connection-emblem ${isRunning ? "connection-emblem--connected" : ""}`}>
-                    <span className="connection-dot" />
+              <section className={`globe-stage ${isRunning ? "globe-stage--connected" : ""}`} aria-labelledby="connection-title">
+                <div className="globe-stage__visual">
+                  <div className="globe-stage__latitude" aria-hidden="true" />
+                  <Suspense fallback={<div className="globe-loading" aria-hidden="true" />}>
+                    <WorldMap active={isRunning} location={egressLocation} />
+                  </Suspense>
+                </div>
+                <div className="globe-stage__content">
+                  <div className="globe-stage__heading">
+                    <p className="eyebrow">XRAY CONNECTION</p>
+                    <div className="globe-stage__status">
+                      <span className={`connection-dot ${isRunning ? "connection-dot--on" : ""}`} />
+                      <div>
+                        <h2 id="connection-title">{busy ? statusLabel : isRunning ? "Connected" : error ? "Connection needs attention" : "Ready when you are"}</h2>
+                        <p>{isRunning
+                          ? `${usesImportedConfig ? "Imported Xray configuration" : `${connectionMode === "lan" ? "LAN share" : connectionMode === "tunnel" ? "TUN mode" : "Local proxy"} is running through ${selectedNode?.name ?? selectedProfile?.name ?? "the active server"}.`}`
+                          : selectedProfile ? `${selectedProfile.name} is ready when you are.` : "Add a server profile to start your first connection."}</p>
+                      </div>
+                    </div>
                   </div>
-                  <div className="connection-copy">
-                    <p className="eyebrow">{busy ? "PLEASE WAIT" : "CONNECTION STATUS"}</p>
-                    <h2 id="connection-title">{busy ? statusLabel : isRunning ? "Connected" : error ? "Connection needs attention" : "You’re disconnected"}</h2>
-                    <p>{isRunning
-                      ? `${usesImportedConfig ? "Imported Xray configuration" : `${connectionMode === "lan" ? "LAN share" : connectionMode === "tunnel" ? "TUN mode" : "Local proxy"} is running through ${selectedNode?.name ?? selectedProfile?.name ?? "the active server"}.`}`
-                      : selectedProfile ? `${selectedProfile.name} is ready when you are.` : "Add a server profile to start your first connection."}</p>
-                  </div>
-                  <div className="connection-card__action">
+                  <div className="globe-stage__actions">
                     {isRunning ? (
-                      <button className="button button--danger" type="button" onClick={() => void disconnect()} disabled={busy}>Disconnect</button>
+                      <button className="button connection-action connection-action--disconnect" type="button" onClick={() => void disconnect()} disabled={busy}>
+                        <Icon name="power" /><span>{busy ? "Disconnecting…" : "Disconnect"}</span>
+                      </button>
                     ) : (
-                      <button className="button button--primary" type="button" onClick={() => void connect()} disabled={busy || (!selectedNode && !selectedProfile?.configPath) || (!usesImportedConfig && connectionMode === "lan" && (!lanBindAddress || !isLanPortValid))}>
-                        {busy ? "Connecting…" : "Connect"} <Icon name="arrow" />
+                      <button className="button connection-action connection-action--connect" type="button" onClick={() => void connect()} disabled={busy || (!selectedNode && !selectedProfile?.configPath) || (!usesImportedConfig && connectionMode === "lan" && (!lanBindAddress || !isLanPortValid))}>
+                        <Icon name="power" /><span>{busy ? "Connecting…" : "Connect"}</span>
                       </button>
                     )}
+                    <span className="globe-stage__server">{selectedNode?.name ?? (selectedProfile?.configPath ? configFileName(selectedProfile.configPath) : "No server selected")}</span>
                   </div>
-                </div>
-                <div className="connection-card__footer">
-                  <span><span className={`connection-dot ${isRunning ? "connection-dot--on" : ""}`} />{statusLabel}</span>
-                  <span>{selectedNode ? `Server · ${selectedNode.name}` : selectedProfile?.configPath ? `Config · ${configFileName(selectedProfile.configPath)}` : "No active server selected"}</span>
-                  <span>Mode · {usesImportedConfig ? "Defined by config" : connectionMode === "lan" ? "LAN share" : connectionMode === "tunnel" ? "TUN" : "Local proxy"}</span>
+                  <div className="globe-location" aria-live="polite">
+                    <div className="globe-location__country">
+                      {egressLocation
+                        ? <CountryFlag code={egressLocation.countryCode} />
+                        : <span className="globe-location__code">--</span>}
+                      <div><span>EXIT LOCATION</span><strong>{locationStatus === "loading" ? "Locating…" : egressLocation ? [egressLocation.city, egressLocation.country].filter(Boolean).join(", ") : isRunning ? usesImportedConfig ? "Not available for this config" : "Location unavailable" : "Connect to locate"}</strong></div>
+                    </div>
+                    <div><span>PUBLIC IP</span><strong>{egressLocation?.ip ?? "—"}</strong></div>
+                    <div><span>NETWORK</span><strong>{egressLocation?.isp || (isRunning ? "Checking egress…" : "—")}</strong></div>
+                  </div>
+                  <p className="globe-stage__note">Approximate IP location · checked via ipwho.is</p>
                 </div>
               </section>
 
@@ -695,7 +778,30 @@ export function Dashboard() {
 
                 </section>
                 <section className="home-traffic">
-              <div className="section-heading section-heading--compact"><div><p className="eyebrow">LIVE RUNTIME</p><h2>Traffic</h2></div><span className="section-meta">{isRunning ? "Since this Xray process started" : "Available while connected"}</span></div>
+              <div className="traffic-heading">
+                <div><p className="eyebrow">NETWORK ACTIVITY</p><h2>Data usage</h2></div>
+                <span className={`traffic-state ${hasTrafficSamples ? "traffic-state--live" : ""}`}>
+                  <span className="connection-dot" />
+                  {hasTrafficSamples ? "Live" : isRunning ? "Waiting" : "Idle"}
+                </span>
+              </div>
+              <div className="traffic-visual" role="img" aria-label={hasTrafficSamples ? "Recent combined upload and download activity" : "Connect to view live traffic activity"}>
+                <svg className="traffic-chart" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true">
+                  <defs><linearGradient id="traffic-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#48d8c0" stopOpacity=".3" /><stop offset="1" stopColor="#48d8c0" stopOpacity="0" /></linearGradient></defs>
+                  <path d="M 0 8 H 100 M 0 20 H 100 M 0 32 H 100" fill="none" stroke="rgba(164, 205, 222, .1)" strokeWidth=".5" />
+                  {hasTrafficSamples && <>
+                    <path d={`M 0 32 L ${trafficLine} L 100 32 Z`} fill="url(#traffic-fill)" />
+                    <polyline points={trafficLine} fill="none" stroke="#48d8c0" strokeWidth="1.15" vectorEffect="non-scaling-stroke" />
+                  </>}
+                </svg>
+                {!hasTrafficSamples && (
+                  <span className="traffic-empty">
+                    <span className="traffic-empty__icon"><Icon name="network" /></span>
+                    <span>{isRunning ? "Collecting live traffic…" : "Connect to see your live traffic"}</span>
+                    <small>Speed and usage will appear here</small>
+                  </span>
+                )}
+              </div>
               <div className="stats-grid">
                 <article className="stat-panel">
                   <span className="stat-label">Download speed</span>
@@ -841,7 +947,7 @@ export function Dashboard() {
             <section className="page-content page-content--about">
               <div className="page-heading"><div><p className="eyebrow">APPLICATION</p><h1>About ZirGozar</h1><p className="page-subtitle">A focused desktop interface for managing an Xray-core connection.</p></div></div>
               <section className="about-card">
-                <div className="about-mark"><div className="brand-mark" aria-hidden="true"><span /><span /></div></div>
+                <div className="about-mark"><img className="brand-logo brand-logo--large" src="/zirgozar-icon.png" alt="" /></div>
                 <div><h2>ZirGozar</h2><p>Desktop Xray client</p><span className="about-build">Development build · version metadata is not configured</span></div>
               </section>
               <section className="settings-group about-details">
