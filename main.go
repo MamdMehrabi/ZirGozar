@@ -20,10 +20,10 @@ func main() {
 
 	err := wails.Run(&options.App{
 		Title:         "ZirGozar",
-		Width:         440,
-		Height:        680,
-		MinWidth:      440,
-		MinHeight:     680,
+		Width:         500,
+		Height:        760,
+		MinWidth:      500,
+		MinHeight:     760,
 		DisableResize: true,
 		AssetServer: &assetserver.Options{
 			Assets: assets,

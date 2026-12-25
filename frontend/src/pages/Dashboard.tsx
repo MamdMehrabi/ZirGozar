@@ -260,7 +260,6 @@ export function Dashboard() {
   const [busyAction, setBusyAction] = useState<"connecting" | "disconnecting" | "switching">("connecting");
   const [error, setError] = useState("");
   const [traffic, setTraffic] = useState<TrafficStats>(emptyTraffic);
-  const [trafficHistory, setTrafficHistory] = useState<number[]>(() => Array(24).fill(0));
   const [statsUnavailable, setStatsUnavailable] = useState(false);
   const [egressLocation, setEgressLocation] = useState<EgressLocation | null>(null);
   const [locationStatus, setLocationStatus] = useState<LocationStatus>("idle");
@@ -282,13 +281,6 @@ export function Dashboard() {
   const isRunning = connectionStatus === "running";
   const usesImportedConfig = Boolean(selectedProfile?.configPath);
   const isLanPortValid = /^\d+$/.test(lanPort) && Number(lanPort) >= 1 && Number(lanPort) <= 65535;
-  const trafficPeak = Math.max(1, ...trafficHistory);
-  const trafficLine = trafficHistory.map((sample, index) => {
-    const x = (index / (trafficHistory.length - 1)) * 100;
-    const y = 29 - (sample / trafficPeak) * 23;
-    return `${x},${y}`;
-  }).join(" ");
-  const hasTrafficSamples = trafficHistory.some((sample) => sample > 0);
 
   async function refreshDashboard() {
     if (refreshInFlight.current) return;
@@ -298,14 +290,12 @@ export function Dashboard() {
       setConnectionStatus(status);
       if (status !== "running") {
         setTraffic(emptyTraffic);
-        setTrafficHistory((samples) => [...samples.slice(1), 0]);
         setStatsUnavailable(false);
         return;
       }
       try {
         const nextTraffic = await GetTrafficStats();
         setTraffic(nextTraffic);
-        setTrafficHistory((samples) => [...samples.slice(1), Math.max(nextTraffic.downloadBytesPerSecond, nextTraffic.uploadBytesPerSecond)]);
         setStatsUnavailable(false);
       } catch {
         setStatsUnavailable(true);
@@ -675,6 +665,20 @@ export function Dashboard() {
   const statusLabel = busy
     ? busyAction === "switching" ? "Switching" : busyAction === "connecting" ? "Connecting" : "Disconnecting"
     : isRunning ? "Connected" : error ? "Needs attention" : connectionStatus === "unknown" ? "Checking" : "Disconnected";
+  const modeLabel = usesImportedConfig ? "JSON" : connectionMode === "lan" ? "LAN" : connectionMode === "tunnel" ? "TUN" : "PROXY";
+  const connectionTitle = busy ? statusLabel : isRunning ? "Connected" : error ? "Connection needs attention" : "Ready when you are";
+  const connectionSubtitle = isRunning
+    ? `${usesImportedConfig ? "Imported Xray configuration" : `${connectionMode === "lan" ? "LAN share" : connectionMode === "tunnel" ? "TUN mode" : "Local proxy"} is running through ${selectedNode?.name ?? selectedProfile?.name ?? "the active server"}.`}`
+    : selectedProfile ? `${selectedProfile.name} is ready when you are.` : "Add a server profile to start your first connection.";
+  const serverLabel = selectedNode?.name ?? (selectedProfile?.configPath ? configFileName(selectedProfile.configPath) : "No server selected");
+  const egressLocationLabel = locationStatus === "loading"
+    ? "Locating…"
+    : egressLocation
+      ? [egressLocation.city, egressLocation.country].filter(Boolean).join(", ")
+      : isRunning
+        ? usesImportedConfig ? "Not available for this config" : "Location unavailable"
+        : "Connect to locate";
+  const hasTraffic = isRunning && !usesImportedConfig && !statsUnavailable;
 
   return (
     <MainLayout
@@ -683,145 +687,103 @@ export function Dashboard() {
       theme={theme}
       statusLabel={statusLabel}
       isRunning={isRunning}
-      logCount={logs.length}
       loading={loading}
     >
       {page === "home" ? (
-            <section className="page-content page-content--home">
-              <div className="page-heading">
-                <div><p className="eyebrow">OVERVIEW</p><h1>Home</h1><p className="page-subtitle">Your connection, profile, and live runtime at a glance.</p></div>
-                <button className="button button--quiet" type="button" onClick={() => changePage("profiles")}>Manage profiles <Icon name="arrow" /></button>
-              </div>
-
-              <section className={`globe-stage ${isRunning ? "globe-stage--connected" : ""}`} aria-labelledby="connection-title">
-                <div className="globe-stage__visual">
-                  <div className="globe-stage__latitude" aria-hidden="true" />
-                  <Suspense fallback={<div className="globe-loading" aria-hidden="true" />}>
-                    <WorldMap active={isRunning} location={egressLocation} />
-                  </Suspense>
+        <section className="page-content page-content--home">
+          <section className={`map-stage ${isRunning ? "map-stage--connected" : ""}`} aria-labelledby="connection-title">
+            <div className="map-stage__visual">
+              <Suspense fallback={<div className="map-stage__loading" aria-hidden="true" />}>
+                <WorldMap active={isRunning} location={egressLocation} />
+              </Suspense>
+            </div>
+            <div className="map-stage__overlay">
+              {error && <div className="map-glass__alert" role="alert">{error}</div>}
+              <section className="map-glass" aria-label="Connection controls">
+                <div className="map-glass__header">
+                  <div className="map-glass__status">
+                    <span className={`connection-dot ${isRunning ? "connection-dot--on" : ""}`} />
+                    <div>
+                      <p className="eyebrow">XRAY CONNECTION</p>
+                      <h2 id="connection-title">{connectionTitle}</h2>
+                      <p>{connectionSubtitle}</p>
+                    </div>
+                  </div>
+                  <span className="map-glass__mode">{modeLabel}</span>
                 </div>
-                <div className="globe-stage__content">
-                  <div className="globe-stage__heading">
-                    <p className="eyebrow">XRAY CONNECTION</p>
-                    <div className="globe-stage__status">
-                      <span className={`connection-dot ${isRunning ? "connection-dot--on" : ""}`} />
-                      <div>
-                        <h2 id="connection-title">{busy ? statusLabel : isRunning ? "Connected" : error ? "Connection needs attention" : "Ready when you are"}</h2>
-                        <p>{isRunning
-                          ? `${usesImportedConfig ? "Imported Xray configuration" : `${connectionMode === "lan" ? "LAN share" : connectionMode === "tunnel" ? "TUN mode" : "Local proxy"} is running through ${selectedNode?.name ?? selectedProfile?.name ?? "the active server"}.`}`
-                          : selectedProfile ? `${selectedProfile.name} is ready when you are.` : "Add a server profile to start your first connection."}</p>
-                      </div>
+                <div className="map-glass__actions">
+                  {isRunning ? (
+                    <button className="map-glass__connect map-glass__connect--disconnect" type="button" onClick={() => void disconnect()} disabled={busy}>
+                      <Icon name="power" /><span>{busy ? "Disconnecting…" : "Disconnect"}</span>
+                    </button>
+                  ) : (
+                    <button className="map-glass__connect" type="button" onClick={() => void connect()} disabled={busy || (!selectedNode && !selectedProfile?.configPath) || (!usesImportedConfig && connectionMode === "lan" && (!lanBindAddress || !isLanPortValid))}>
+                      <Icon name="power" /><span>{busy ? "Connecting…" : "Connect"}</span>
+                    </button>
+                  )}
+                  <button className="map-glass__tool" type="button" onClick={() => changePage("profiles")} aria-label="Manage profiles" title="Manage profiles">
+                    <Icon name="layers" /><span>Profiles</span>
+                  </button>
+                  <button className="map-glass__tool" type="button" onClick={() => changePage("logs")} aria-label="View logs" title="View logs">
+                    <Icon name="list" /><span>Logs</span>
+                    {logs.length > 0 && <span className="map-glass__badge">{logs.length > 99 ? "99+" : logs.length}</span>}
+                  </button>
+                  <button className="map-glass__tool" type="button" onClick={() => changePage("settings")} aria-label="Open settings" title="Settings">
+                    <Icon name="settings" /><span>Settings</span>
+                  </button>
+                  <button className="map-glass__tool" type="button" onClick={() => changePage("about")} aria-label="About ZirGozar" title="About">
+                    <Icon name="info" /><span>About</span>
+                  </button>
+                </div>
+                <div className="map-glass__meta">
+                  <div className="map-glass__fact map-glass__fact--exit" title={egressLocation?.isp ? `Approximate IP location · ${egressLocation.isp}` : "Approximate IP location · checked via ipwho.is"}>
+                    {egressLocation ? <CountryFlag code={egressLocation.countryCode} /> : <span className="map-glass__flag-placeholder" aria-hidden="true">IR</span>}
+                    <div>
+                      <span>EXIT LOCATION</span>
+                      <strong>{egressLocationLabel}</strong>
+                      {egressLocation?.ip && <small>{egressLocation.ip}</small>}
                     </div>
                   </div>
-                  <div className="globe-stage__actions">
-                    {isRunning ? (
-                      <button className="button connection-action connection-action--disconnect" type="button" onClick={() => void disconnect()} disabled={busy}>
-                        <Icon name="power" /><span>{busy ? "Disconnecting…" : "Disconnect"}</span>
-                      </button>
-                    ) : (
-                      <button className="button connection-action connection-action--connect" type="button" onClick={() => void connect()} disabled={busy || (!selectedNode && !selectedProfile?.configPath) || (!usesImportedConfig && connectionMode === "lan" && (!lanBindAddress || !isLanPortValid))}>
-                        <Icon name="power" /><span>{busy ? "Connecting…" : "Connect"}</span>
-                      </button>
+                  <div className="map-glass__fact map-glass__fact--server">
+                    <div className="map-glass__fact-head">
+                      <span>SERVER</span>
+                      {selectedNode && (
+                        <button
+                          className="map-glass__ping-button"
+                          type="button"
+                          onClick={() => void pingSelectedNode()}
+                          disabled={pingingNodeId !== null}
+                          aria-label="Test selected server"
+                          title="Test selected server"
+                        >
+                          <Icon name="network" />
+                        </button>
+                      )}
+                    </div>
+                    <strong>{serverLabel}</strong>
+                    {selectedNode && pingingNodeId === selectedNode.id && <small>Testing TCP…</small>}
+                    {selectedNode && pingingNodeId !== selectedNode.id && pingResult?.nodeId === selectedNode.id && (
+                      <small className={pingResult.latency === null ? "map-glass__ping map-glass__ping--failed" : "map-glass__ping"}>
+                        {pingResult.latency === null ? "Unreachable" : `TCP ${pingResult.latency} ms`}
+                      </small>
                     )}
-                    <span className="globe-stage__server">{selectedNode?.name ?? (selectedProfile?.configPath ? configFileName(selectedProfile.configPath) : "No server selected")}</span>
                   </div>
-                  <div className="globe-location" aria-live="polite">
-                    <div className="globe-location__country">
-                      {egressLocation
-                        ? <CountryFlag code={egressLocation.countryCode} />
-                        : <span className="globe-location__code">--</span>}
-                      <div><span>EXIT LOCATION</span><strong>{locationStatus === "loading" ? "Locating…" : egressLocation ? [egressLocation.city, egressLocation.country].filter(Boolean).join(", ") : isRunning ? usesImportedConfig ? "Not available for this config" : "Location unavailable" : "Connect to locate"}</strong></div>
-                    </div>
-                    <div><span>PUBLIC IP</span><strong>{egressLocation?.ip ?? "—"}</strong></div>
-                    <div><span>NETWORK</span><strong>{egressLocation?.isp || (isRunning ? "Checking egress…" : "—")}</strong></div>
+                  <div className="map-glass__fact map-glass__fact--traffic">
+                    <span>TRAFFIC</span>
+                    {hasTraffic ? (
+                      <>
+                        <strong>↓ {formatBytes(traffic.downloadBytesPerSecond)}/s</strong>
+                        <strong>↑ {formatBytes(traffic.uploadBytesPerSecond)}/s</strong>
+                      </>
+                    ) : (
+                      <strong>{isRunning ? "Unavailable" : "—"}</strong>
+                    )}
                   </div>
-                  <p className="globe-stage__note">Approximate IP location · checked via ipwho.is</p>
                 </div>
               </section>
-
-              {error && <div className="inline-alert" role="alert">{error}</div>}
-
-              <div className="home-grid">
-                <section className="home-profile">
-              <div className="section-heading"><div><p className="eyebrow">ACTIVE PROFILE</p><h2>Connection profile</h2></div><button className="text-button" type="button" onClick={() => changePage("profiles")}>View all <Icon name="arrow" /></button></div>
-              {selectedProfile ? (
-                <section className="profile-summary">
-                  <div className="profile-summary__icon"><Icon name="layers" /></div>
-                  <div className="profile-summary__main"><strong>{selectedProfile.name}</strong><span>{selectedNode ? `${selectedNode.name} · ${selectedProfile.nodes.length} ${selectedProfile.nodes.length === 1 ? "server" : "servers"}` : `Imported Xray config · ${configFileName(selectedProfile.configPath ?? "")}`}</span></div>
-                  {selectedNode && (
-                    <>
-                      <label className="select-wrap">
-                        <span className="sr-only">Select active server</span>
-                        <select
-                          aria-label="Select active server"
-                          value={selectedNode.id}
-                          disabled={busy}
-                          onChange={(event) => void selectProfile(selectedProfile, event.target.value)}
-                        >
-                          {selectedProfile.nodes.map((node) => <option key={node.id} value={node.id}>{node.name}</option>)}
-                        </select>
-                      </label>
-                      <button className="button button--quiet" type="button" onClick={() => void pingSelectedNode()} disabled={pingingNodeId !== null}>
-                        {pingingNodeId === selectedNode.id ? "Testing…" : "Test server"}
-                      </button>
-                      {pingResult?.nodeId === selectedNode.id && <span className={`ping-chip ${pingResult.latency === null ? "ping-chip--failed" : ""}`}>{pingResult.latency === null ? "Unreachable" : `TCP ${pingResult.latency} ms`}</span>}
-                    </>
-                  )}
-                </section>
-              ) : (
-                <section className="empty-panel">
-                  <div className="empty-icon"><Icon name="layers" /></div>
-                  <div><strong>No profile selected</strong><p>Import a supported server URI or subscription to get started.</p></div>
-                  <button className="button button--secondary" type="button" onClick={() => { changePage("profiles"); startNewProfile(); }}>Add profile</button>
-                </section>
-              )}
-
-                </section>
-                <section className="home-traffic">
-              <div className="traffic-heading">
-                <div><p className="eyebrow">NETWORK ACTIVITY</p><h2>Data usage</h2></div>
-                <span className={`traffic-state ${hasTrafficSamples ? "traffic-state--live" : ""}`}>
-                  <span className="connection-dot" />
-                  {hasTrafficSamples ? "Live" : isRunning ? "Waiting" : "Idle"}
-                </span>
-              </div>
-              <div className="traffic-visual" role="img" aria-label={hasTrafficSamples ? "Recent combined upload and download activity" : "Connect to view live traffic activity"}>
-                <svg className="traffic-chart" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true">
-                  <defs><linearGradient id="traffic-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#48d8c0" stopOpacity=".3" /><stop offset="1" stopColor="#48d8c0" stopOpacity="0" /></linearGradient></defs>
-                  <path d="M 0 8 H 100 M 0 20 H 100 M 0 32 H 100" fill="none" stroke="rgba(164, 205, 222, .1)" strokeWidth=".5" />
-                  {hasTrafficSamples && <>
-                    <path d={`M 0 32 L ${trafficLine} L 100 32 Z`} fill="url(#traffic-fill)" />
-                    <polyline points={trafficLine} fill="none" stroke="#48d8c0" strokeWidth="1.15" vectorEffect="non-scaling-stroke" />
-                  </>}
-                </svg>
-                {!hasTrafficSamples && (
-                  <span className="traffic-empty">
-                    <span className="traffic-empty__icon"><Icon name="network" /></span>
-                    <span>{isRunning ? "Collecting live traffic…" : "Connect to see your live traffic"}</span>
-                    <small>Speed and usage will appear here</small>
-                  </span>
-                )}
-              </div>
-              <div className="stats-grid">
-                <article className="stat-panel">
-                  <span className="stat-label">Download speed</span>
-                  <strong>{isRunning && !usesImportedConfig && !statsUnavailable ? `${formatBytes(traffic.downloadBytesPerSecond)}/s` : "Unavailable"}</strong>
-                  <small>{isRunning && !usesImportedConfig && !statsUnavailable ? `${formatBytes(traffic.downloadBytes)} received` : isRunning ? usesImportedConfig ? "Unavailable for imported JSON configs" : "Xray stats unavailable" : "Connect to see live traffic"}</small>
-                </article>
-                <article className="stat-panel">
-                  <span className="stat-label">Upload speed</span>
-                  <strong>{isRunning && !usesImportedConfig && !statsUnavailable ? `${formatBytes(traffic.uploadBytesPerSecond)}/s` : "Unavailable"}</strong>
-                  <small>{isRunning && !usesImportedConfig && !statsUnavailable ? `${formatBytes(traffic.uploadBytes)} sent` : isRunning ? usesImportedConfig ? "Unavailable for imported JSON configs" : "Xray stats unavailable" : "Connect to see live traffic"}</small>
-                </article>
-              </div>
-
-              <div className="quick-actions">
-                <button type="button" onClick={() => changePage("profiles")}><Icon name="layers" /><span><strong>Manage profiles</strong><small>{profiles.length} saved</small></span><Icon name="arrow" /></button>
-                <button type="button" onClick={() => changePage("logs")}><Icon name="list" /><span><strong>View logs</strong><small>{logs.length ? `${logs.length} recent entries` : "Runtime output and diagnostics"}</small></span><Icon name="arrow" /></button>
-              </div>
-                </section>
-              </div>
-            </section>
+            </div>
+          </section>
+        </section>
           ) : page === "profiles" ? (
             <section className="page-content page-content--profiles">
               <div className="page-heading">

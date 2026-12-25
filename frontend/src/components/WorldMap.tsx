@@ -23,8 +23,10 @@ const IRAN: GlobeLocation = {
 // country borders (world-countries.json, 2:1).
 const MAP_WIDTH = 1000;
 const MAP_HEIGHT = 500;
-// Zoom factor used when focusing on a single country.
-const FOCUS_SCALE = 3.4;
+// Zoom factor used when focusing on Iran or a single country.
+const FOCUS_SCALE = 6;
+// Never zoom out past the full-map scale.
+const MIN_FIT_SCALE = 1;
 
 function project(latitude: number, longitude: number) {
   return {
@@ -39,9 +41,21 @@ interface Camera {
   scale: number;
 }
 
-function clampCamera(camera: Camera): Camera {
-  const halfW = MAP_WIDTH / (2 * camera.scale);
-  const halfH = MAP_HEIGHT / (2 * camera.scale);
+interface ViewBounds {
+  // Half of the map units visible in the viewport at camera scale 1. The
+  // contain-fitted map keeps at least the full map visible on one axis.
+  halfWidth: number;
+  halfHeight: number;
+}
+
+const DEFAULT_BOUNDS: ViewBounds = {
+  halfWidth: MAP_WIDTH / 2,
+  halfHeight: MAP_HEIGHT / 2,
+};
+
+function clampCamera(camera: Camera, bounds: ViewBounds = DEFAULT_BOUNDS): Camera {
+  const halfW = bounds.halfWidth / camera.scale;
+  const halfH = bounds.halfHeight / camera.scale;
   const cx = halfW >= MAP_WIDTH / 2
     ? MAP_WIDTH / 2
     : Math.min(Math.max(camera.cx, halfW), MAP_WIDTH - halfW);
@@ -66,14 +80,19 @@ function easeInOutCubic(t: number) {
 }
 
 const IRAN_POINT = project(IRAN.latitude, IRAN.longitude);
-const IDLE_CAMERA: Camera = clampCamera({
+// Idle: zoom in on the origin country (Iran).
+const IDLE_CAMERA: Camera = {
   cx: IRAN_POINT.x,
   cy: IRAN_POINT.y,
   scale: FOCUS_SCALE,
-});
+};
 
 // Frame both countries with padding so the user can see origin + destination.
-function fitCamera(a: { x: number; y: number }, b: { x: number; y: number }): Camera {
+function fitCamera(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  bounds: ViewBounds,
+): Camera {
   const padX = 60;
   const padY = 48;
   const minX = Math.min(a.x, b.x) - padX;
@@ -82,13 +101,13 @@ function fitCamera(a: { x: number; y: number }, b: { x: number; y: number }): Ca
   const maxY = Math.max(a.y, b.y) + padY;
   const spanW = Math.max(maxX - minX, 140);
   const spanH = Math.max(maxY - minY, 100);
-  const rawScale = Math.min(MAP_WIDTH / spanW, MAP_HEIGHT / spanH);
-  const scale = Math.min(Math.max(rawScale, 1.12), FOCUS_SCALE);
+  const rawScale = Math.min((bounds.halfWidth * 2) / spanW, (bounds.halfHeight * 2) / spanH);
+  const scale = Math.min(Math.max(rawScale, MIN_FIT_SCALE), FOCUS_SCALE);
   return clampCamera({
     cx: (minX + maxX) / 2,
     cy: (minY + maxY) / 2,
     scale,
-  });
+  }, bounds);
 }
 
 // Static country borders. Memoized so camera / arc updates never re-render the
@@ -143,6 +162,7 @@ export function WorldMap({ active, location }: WorldMapProps) {
   const cameraRef = useRef<Camera>(IDLE_CAMERA);
   // Screen pixels per SVG map unit at scale 1 (for the fitted map).
   const baseScaleRef = useRef(0.6);
+  const boundsRef = useRef<ViewBounds>(DEFAULT_BOUNDS);
 
   const applyCamera = useCallback(() => {
     const layer = cameraLayerRef.current;
@@ -170,7 +190,13 @@ export function WorldMap({ active, location }: WorldMapProps) {
     const measure = () => {
       const rect = container.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        baseScaleRef.current = Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT);
+        const baseScale = Math.min(rect.width / MAP_WIDTH, rect.height / MAP_HEIGHT);
+        baseScaleRef.current = baseScale;
+        boundsRef.current = {
+          halfWidth: rect.width / (2 * baseScale),
+          halfHeight: rect.height / (2 * baseScale),
+        };
+        cameraRef.current = clampCamera(cameraRef.current, boundsRef.current);
         applyCamera();
       }
     };
@@ -206,9 +232,11 @@ export function WorldMap({ active, location }: WorldMapProps) {
     if (!destination) {
       // Idle: zoom back onto the origin country (Iran) and clear the arc.
       updateProgress(0);
+      const bounds = boundsRef.current;
+      const idleCamera = clampCamera(IDLE_CAMERA, bounds);
       const tick = (now: number) => {
         const t = Math.min((now - startTime) / 700, 1);
-        setCamera(lerpCamera(startCam, IDLE_CAMERA, easeInOutCubic(t)));
+        setCamera(lerpCamera(startCam, idleCamera, easeInOutCubic(t)));
         if (t < 1) {
           rafRef.current = requestAnimationFrame(tick);
         } else {
@@ -221,13 +249,14 @@ export function WorldMap({ active, location }: WorldMapProps) {
       };
     }
 
+    const bounds = boundsRef.current;
     const destPoint = project(destination.latitude, destination.longitude);
     const focusDest = clampCamera({
       cx: destPoint.x,
       cy: destPoint.y,
       scale: FOCUS_SCALE,
-    });
-    const fitBoth = fitCamera(IRAN_POINT, destPoint);
+    }, bounds);
+    const fitBoth = fitCamera(IRAN_POINT, destPoint, bounds);
 
     const FLY_MS = 1200;
     const HOLD_MS = 260;
@@ -325,9 +354,9 @@ export function WorldMap({ active, location }: WorldMapProps) {
                 d={arcPath}
                 fill="none"
                 stroke="#4caf6e"
-                strokeWidth="5"
+                strokeWidth="2.4"
                 strokeLinecap="round"
-                opacity="0.22"
+                opacity="0.16"
                 pathLength={1}
                 strokeDasharray={1}
                 strokeDashoffset={1}
@@ -338,7 +367,7 @@ export function WorldMap({ active, location }: WorldMapProps) {
                 d={arcPath}
                 fill="none"
                 stroke="#63d38a"
-                strokeWidth="1.8"
+                strokeWidth="1.1"
                 strokeLinecap="round"
                 pathLength={1}
                 strokeDasharray={1}
@@ -352,9 +381,9 @@ export function WorldMap({ active, location }: WorldMapProps) {
             className="map-marker map-marker--origin"
             transform={`translate(${IRAN_POINT.x},${IRAN_POINT.y})`}
           >
-            <circle r="9" fill="#4caf6e" opacity="0.16" />
-            <circle r="4.5" fill="#4caf6e" />
-            <circle r="1.8" fill="#ffffff" />
+            <circle r="5.5" fill="#4caf6e" opacity="0.12" />
+            <circle r="2.6" fill="#4caf6e" />
+            <circle r="1" fill="#ffffff" />
           </g>
 
           {/* Destination marker with pulse */}
@@ -367,14 +396,14 @@ export function WorldMap({ active, location }: WorldMapProps) {
             >
               <circle
                 className="map-marker__pulse"
-                r="8"
+                r="4.8"
                 fill="none"
                 stroke="#4caf6e"
-                strokeWidth="2"
+                strokeWidth="1"
               />
-              <circle r="10" fill="#4caf6e" opacity="0.2" />
-              <circle r="6" fill="#4caf6e" />
-              <circle r="2.3" fill="#ffffff" />
+              <circle r="5.5" fill="#4caf6e" opacity="0.14" />
+              <circle r="3.2" fill="#4caf6e" />
+              <circle r="1.2" fill="#ffffff" />
             </g>
           )}
         </svg>
