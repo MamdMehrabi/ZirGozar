@@ -52,7 +52,15 @@ echo "Downloading Xray ${XRAY_VERSION} for ${platform}/${architecture}..."
 curl --fail --location --silent --show-error "$url" \
     --output "$tmp_dir/xray.zip"
 
-unzip -q "$tmp_dir/xray.zip" -d "$tmp_dir/extracted"
+if [[ "$platform" == "windows" ]]; then
+    ZIRGOZAR_XRAY_ARCHIVE="$(cygpath -w "$tmp_dir/xray.zip")"
+    ZIRGOZAR_XRAY_EXTRACTED="$(cygpath -w "$tmp_dir/extracted")"
+    export ZIRGOZAR_XRAY_ARCHIVE ZIRGOZAR_XRAY_EXTRACTED
+    powershell.exe -NoProfile -NonInteractive -Command \
+        'try { Expand-Archive -LiteralPath $env:ZIRGOZAR_XRAY_ARCHIVE -DestinationPath $env:ZIRGOZAR_XRAY_EXTRACTED -ErrorAction Stop } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }'
+else
+    unzip -q "$tmp_dir/xray.zip" -d "$tmp_dir/extracted"
+fi
 
 binary_name="xray"
 if [[ "$platform" == "windows" ]]; then

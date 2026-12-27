@@ -106,6 +106,7 @@ The application does not create server access credentials or provide a remote en
 - Node.js 22 and npm
 - Wails CLI v2.16.0
 - Linux desktop build dependencies, when building on Linux: `build-essential`, `pkg-config`, `libgtk-3-dev`, and `libwebkit2gtk-4.1-dev`
+- On Windows, Git Bash and Windows PowerShell (used by the Xray download script to extract ZIP archives)
 - A network connection during setup if the matching Xray release asset is not already present
 
 Install Wails:

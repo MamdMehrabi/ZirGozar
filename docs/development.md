@@ -8,6 +8,7 @@ ZirGozar is a Wails v2 desktop application with a Go backend and a React/TypeScr
 - Node.js 22 and npm
 - Wails CLI v2.16.0
 - On Linux, `build-essential`, `pkg-config`, `libgtk-3-dev`, and `libwebkit2gtk-4.1-dev`
+- On Windows, Git Bash and Windows PowerShell (used by the Xray download script to extract ZIP archives)
 
 Install the pinned Wails CLI:
 
@@ -23,7 +24,7 @@ cd ..
 bash scripts/download-xray.sh
 ```
 
-The download script pins Xray Core v26.12.22 and fetches its release asset for a supported build host. URI-generated VMess and VLESS outbounds must keep the flat settings fields documented by the official [VMess](https://xtls.github.io/en/config/outbounds/vmess.html) and [VLESS](https://xtls.github.io/en/config/outbounds/vless.html) references; the removed `settings.vnext` form is not accepted by this core version. The bundled runtime cache version is kept in sync with the download script. Preparing a missing asset requires network access.
+The download script pins Xray Core v26.12.22 and fetches its release asset for a supported build host. ZIP extraction uses `unzip` on Linux/macOS and Windows PowerShell's built-in `Expand-Archive` on Windows. URI-generated VMess and VLESS outbounds must keep the flat settings fields documented by the official [VMess](https://xtls.github.io/en/config/outbounds/vmess.html) and [VLESS](https://xtls.github.io/en/config/outbounds/vless.html) references; the removed `settings.vnext` form is not accepted by this core version. The bundled runtime cache version is kept in sync with the download script. Preparing a missing asset requires network access.
 
 ## Development and builds
 
