@@ -19,7 +19,9 @@ func CheckServerLatency(rawURI string) (int64, error) {
 	var config struct {
 		Outbounds []struct {
 			Settings struct {
-				VNext []struct {
+				Address string `json:"address"`
+				Port    int    `json:"port"`
+				VNext   []struct {
 					Address string `json:"address"`
 					Port    int    `json:"port"`
 				} `json:"vnext"`
@@ -38,6 +40,8 @@ func CheckServerLatency(rawURI string) (int64, error) {
 	var port int
 	if len(settings.VNext) > 0 {
 		address, port = settings.VNext[0].Address, settings.VNext[0].Port
+	} else if settings.Address != "" {
+		address, port = settings.Address, settings.Port
 	} else if len(settings.Servers) > 0 {
 		address, port = settings.Servers[0].Address, settings.Servers[0].Port
 	}

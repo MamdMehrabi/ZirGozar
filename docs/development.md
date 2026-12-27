@@ -23,7 +23,7 @@ cd ..
 bash scripts/download-xray.sh
 ```
 
-The repository currently checks in the Linux amd64 Xray asset. The download script fetches the Xray release matching a supported Linux or macOS build host. This requires network access.
+The download script pins Xray Core v26.12.22 and fetches its release asset for a supported build host. URI-generated VMess and VLESS outbounds must keep the flat settings fields documented by the official [VMess](https://xtls.github.io/en/config/outbounds/vmess.html) and [VLESS](https://xtls.github.io/en/config/outbounds/vless.html) references; the removed `settings.vnext` form is not accepted by this core version. The bundled runtime cache version is kept in sync with the download script. Preparing a missing asset requires network access.
 
 ## Development and builds
 

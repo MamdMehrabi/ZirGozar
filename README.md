@@ -42,6 +42,8 @@ There are no verified screenshots of the current application in the repository y
 
 The checked-in Xray runtime asset is for **Linux amd64**. `scripts/download-xray.sh` fetches the matching Xray release asset for supported Linux amd64/arm64, macOS amd64/arm64, and Windows amd64 build hosts; on Windows it also bundles `wintun.dll` for TUN mode. These downloads are build-time steps, and the release workflow includes Linux, macOS, and Windows build jobs.
 
+The bundled and supported Xray Core version is **v26.12.22** ([release](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22)). URI-generated VMess and VLESS outbounds use the flat `settings` schema required by this release: VMess uses `address`, `port`, `id`, and `security`; VLESS uses `address`, `port`, `id`, `encryption`, and optional `flow`. See the official [VMess](https://xtls.github.io/en/config/outbounds/vmess.html) and [VLESS](https://xtls.github.io/en/config/outbounds/vless.html) outbound references.
+
 ## Installation
 
 There are no published release download links in this repository. Build from source using the steps below. On Linux, the generated binary is placed in `build/bin/zirgozar`.
@@ -68,20 +70,20 @@ Launch ZirGozar once (with local proxy mode) so it extracts the Xray runtime to 
 
 ```bash
 sudo setcap 'cap_net_admin,cap_net_raw+ep' ./build/bin/zirgozar
-sudo setcap 'cap_net_admin,cap_net_raw+ep' "$HOME/.cache/zirgozar/xray-v26.11.9/linux-amd64/xray"
+sudo setcap 'cap_net_admin,cap_net_raw+ep' "$HOME/.cache/zirgozar/xray-v26.12.22/linux-amd64/xray"
 ```
 
 Verify the capabilities with:
 
 ```bash
-getcap ./build/bin/zirgozar "$HOME/.cache/zirgozar/xray-v26.11.9/linux-amd64/xray"
+getcap ./build/bin/zirgozar "$HOME/.cache/zirgozar/xray-v26.12.22/linux-amd64/xray"
 ```
 
 Then restart ZirGozar normally (the desktop launcher works without `sudo`). Rebuilds overwrite `build/bin/zirgozar`, and Xray upgrades use a new cache directory, so re-run the two `setcap` commands after rebuilding or upgrading Xray. To remove the capabilities later:
 
 ```bash
 sudo setcap -r ./build/bin/zirgozar
-sudo setcap -r "$HOME/.cache/zirgozar/xray-v26.11.9/linux-amd64/xray"
+sudo setcap -r "$HOME/.cache/zirgozar/xray-v26.12.22/linux-amd64/xray"
 ```
 
 ## Quick start

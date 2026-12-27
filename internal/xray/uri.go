@@ -153,24 +153,26 @@ func parseVLESSURI(uri *url.URL) (map[string]any, error) {
 		return nil, err
 	}
 	query := uri.Query()
-	user := map[string]any{"id": uri.User.Username(), "encryption": query.Get("encryption")}
-	if user["encryption"] == "" {
-		user["encryption"] = "none"
+	encryption := query.Get("encryption")
+	if encryption == "" {
+		encryption = "none"
+	}
+	settings := map[string]any{
+		"address":    address,
+		"port":       port,
+		"id":         uri.User.Username(),
+		"encryption": encryption,
 	}
 	if flow := query.Get("flow"); flow != "" {
-		user["flow"] = flow
+		settings["flow"] = flow
 	}
 	stream, err := streamSettings(query, "none")
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"protocol": "vless",
-		"settings": map[string]any{"vnext": []any{map[string]any{
-			"address": address,
-			"port":    port,
-			"users":   []any{user},
-		}}},
+		"protocol":       "vless",
+		"settings":       settings,
 		"streamSettings": stream,
 	}, nil
 }
@@ -279,7 +281,6 @@ func parseVMessURI(rawURI string) (map[string]any, string, error) {
 		Address     string          `json:"add"`
 		Port        json.RawMessage `json:"port"`
 		ID          string          `json:"id"`
-		AlterID     json.RawMessage `json:"aid"`
 		Cipher      string          `json:"scy"`
 		Network     string          `json:"net"`
 		HeaderType  string          `json:"type"`
@@ -297,15 +298,10 @@ func parseVMessURI(rawURI string) (map[string]any, string, error) {
 	if err != nil || profile.Address == "" || profile.ID == "" {
 		return nil, "", invalidURI("VMess URI must contain address, port, and UUID")
 	}
-	alterID := 0
-	if len(profile.AlterID) > 0 {
-		alterID, _ = scalarInt(profile.AlterID)
-	}
 	cipher := profile.Cipher
 	if cipher == "" {
 		cipher = "auto"
 	}
-	user := map[string]any{"id": profile.ID, "alterId": alterID, "security": cipher}
 	query := make(url.Values)
 	query.Set("type", profile.Network)
 	query.Set("headerType", profile.HeaderType)
@@ -325,11 +321,12 @@ func parseVMessURI(rawURI string) (map[string]any, string, error) {
 	}
 	return map[string]any{
 		"protocol": "vmess",
-		"settings": map[string]any{"vnext": []any{map[string]any{
-			"address": profile.Address,
-			"port":    port,
-			"users":   []any{user},
-		}}},
+		"settings": map[string]any{
+			"address":  profile.Address,
+			"port":     port,
+			"id":       profile.ID,
+			"security": cipher,
+		},
 		"streamSettings": stream,
 	}, profile.Name, nil
 }

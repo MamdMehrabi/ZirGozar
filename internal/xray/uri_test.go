@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -25,7 +25,7 @@ func TestConfigFromURI(t *testing.T) {
 	}{
 		{
 			name:     "vless reality websocket",
-			uri:      "vless://11111111-1111-4111-8111-111111111111@vless.example:443?encryption=none&security=reality&sni=example.com&fp=chrome&pbk=public-key&sid=abcd&type=xhttp&host=cdn.example&path=%2Fedge#vless-test",
+			uri:      "vless://11111111-1111-4111-8111-111111111111@vless.example:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=example.com&fp=chrome&pbk=public-key&sid=abcd&type=xhttp&host=cdn.example&path=%2Fedge#vless-test",
 			protocol: "vless",
 			tag:      "vless-test",
 		},
@@ -74,6 +74,23 @@ func TestConfigFromURI(t *testing.T) {
 			outbound := outbounds[0].(map[string]any)
 			if outbound["protocol"] != test.protocol || outbound["tag"] != test.tag {
 				t.Fatalf("generated outbound = %#v", outbound)
+			}
+			settings := outbound["settings"].(map[string]any)
+			if _, ok := settings["vnext"]; ok {
+				t.Fatalf("generated %s settings still use removed vnext format: %#v", test.protocol, settings)
+			}
+			switch test.protocol {
+			case "vless":
+				if len(settings) != 5 || settings["address"] != "vless.example" || settings["port"] != float64(443) ||
+					settings["id"] != "11111111-1111-4111-8111-111111111111" || settings["encryption"] != "none" ||
+					settings["flow"] != "xtls-rprx-vision" {
+					t.Fatalf("generated VLESS settings = %#v", settings)
+				}
+			case "vmess":
+				if len(settings) != 4 || settings["address"] != "vmess.example" || settings["port"] != float64(8443) ||
+					settings["id"] != "11111111-1111-4111-8111-111111111111" || settings["security"] != "auto" {
+					t.Fatalf("generated VMess settings = %#v", settings)
+				}
 			}
 		})
 	}
@@ -132,6 +149,13 @@ func TestConfigFromURIMapsVMessRawNetworkToTCP(t *testing.T) {
 	}
 	var config struct {
 		Outbounds []struct {
+			Settings struct {
+				Address  string          `json:"address"`
+				Port     int             `json:"port"`
+				ID       string          `json:"id"`
+				Security string          `json:"security"`
+				VNext    json.RawMessage `json:"vnext"`
+			} `json:"settings"`
 			StreamSettings struct {
 				Network     string `json:"network"`
 				TCPSettings struct {
@@ -148,6 +172,12 @@ func TestConfigFromURIMapsVMessRawNetworkToTCP(t *testing.T) {
 	if len(config.Outbounds) != 1 {
 		t.Fatalf("outbounds = %#v, want one outbound", config.Outbounds)
 	}
+	settings := config.Outbounds[0].Settings
+	if settings.Address != "server.example" || settings.Port != 9090 ||
+		settings.ID != "11111111-1111-4111-8111-111111111111" || settings.Security != "auto" ||
+		len(settings.VNext) != 0 {
+		t.Fatalf("VMess settings = %#v, want flat outbound settings", settings)
+	}
 	stream := config.Outbounds[0].StreamSettings
 	if stream.Network != "tcp" || stream.TCPSettings.Header.Type != "none" {
 		t.Fatalf("stream settings = %#v, want standard TCP transport", stream)
@@ -155,13 +185,7 @@ func TestConfigFromURIMapsVMessRawNetworkToTCP(t *testing.T) {
 }
 
 func TestBundledXrayAcceptsVMessRawURI(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("bundled Xray release is linux/amd64 only")
-	}
-	binaryPath, err := DefaultBinaryPath()
-	if err != nil {
-		t.Fatalf("DefaultBinaryPath(): %v", err)
-	}
+	binaryPath := bundledXrayPathForTest(t)
 	profile := `{"ps":"raw-node","add":"server.example","port":9090,"id":"11111111-1111-4111-8111-111111111111","aid":0,"scy":"auto","net":"raw"}`
 	uri := "vmess://" + base64.StdEncoding.EncodeToString([]byte(profile))
 	generated, err := configFromURI(uri)
@@ -253,39 +277,34 @@ func TestConfigFromURIRejectsInvalidInput(t *testing.T) {
 }
 
 func TestBundledXrayAcceptsGeneratedURIConfig(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("bundled Xray release is linux/amd64 only")
+	binaryPath := bundledXrayPathForTest(t)
+	vmessProfile := `{"ps":"vmess-test","add":"proxy.example","port":443,"id":"11111111-1111-4111-8111-111111111111","aid":0,"scy":"auto","net":"ws","host":"cdn.example","path":"/edge","tls":"tls","sni":"example.com"}`
+	tests := []struct {
+		name string
+		uri  string
+	}{
+		{
+			name: "VLESS",
+			uri:  "vless://11111111-1111-4111-8111-111111111111@proxy.example:443?security=reality&sni=example.com&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=1234&type=xhttp&host=cdn.example&path=%2Fedge",
+		},
+		{
+			name: "VMess",
+			uri:  "vmess://" + base64.StdEncoding.EncodeToString([]byte(vmessProfile)),
+		},
 	}
-	binaryPath, err := DefaultBinaryPath()
-	if err != nil {
-		t.Fatalf("DefaultBinaryPath(): %v", err)
-	}
-	generated, err := configFromURI("vless://11111111-1111-4111-8111-111111111111@proxy.example:443?security=reality&sni=example.com&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=1234&type=xhttp&host=cdn.example&path=%2Fedge")
-	if err != nil {
-		t.Fatalf("configFromURI(): %v", err)
-	}
-	config, err := instrumentConfig(generated, "127.0.0.1:12345")
-	if err != nil {
-		t.Fatalf("instrumentConfig(): %v", err)
-	}
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(configPath, config, 0o600); err != nil {
-		t.Fatalf("write generated config: %v", err)
-	}
-	output, err := exec.Command(binaryPath, "run", "-test", "-c", configPath).CombinedOutput()
-	if err != nil {
-		t.Fatalf("bundled Xray rejected generated config: %v: %s", err, strings.TrimSpace(string(output)))
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			generated, err := configFromURI(test.uri)
+			if err != nil {
+				t.Fatalf("configFromURI(): %v", err)
+			}
+			assertBundledXrayAcceptsConfig(t, binaryPath, generated, "generated "+test.name+" URI")
+		})
 	}
 }
 
 func TestBundledXrayAcceptsGeneratedTunnelConfig(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("bundled Xray release is linux/amd64 only")
-	}
-	binaryPath, err := DefaultBinaryPath()
-	if err != nil {
-		t.Fatalf("DefaultBinaryPath(): %v", err)
-	}
+	binaryPath := bundledXrayPathForTest(t)
 	generated, err := configFromURIWithOptions("vless://11111111-1111-4111-8111-111111111111@proxy.example:443", "tunnel", "")
 	if err != nil {
 		t.Fatalf("configFromURIWithOptions(): %v", err)
@@ -304,5 +323,40 @@ func TestBundledXrayAcceptsGeneratedTunnelConfig(t *testing.T) {
 			t.Skip("TUN validation requires permission to create a network interface")
 		}
 		t.Fatalf("bundled Xray rejected generated tunnel config: %v: %s", err, strings.TrimSpace(string(output)))
+	}
+}
+
+func bundledXrayPathForTest(t *testing.T) string {
+	t.Helper()
+	platform, binaryName, err := currentPlatform()
+	if err != nil {
+		t.Skipf("bundled Xray does not support this platform: %v", err)
+	}
+	assetPath := filepath.ToSlash(filepath.Join(bundledAssetsDirectory, platform, binaryName))
+	if _, err := fs.Stat(bundledAssets, assetPath); errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("bundled Xray executable is unavailable for %s", platform)
+	} else if err != nil {
+		t.Fatalf("inspect bundled Xray executable: %v", err)
+	}
+	binaryPath, err := DefaultBinaryPath()
+	if err != nil {
+		t.Fatalf("DefaultBinaryPath(): %v", err)
+	}
+	return binaryPath
+}
+
+func assertBundledXrayAcceptsConfig(t *testing.T, binaryPath string, generated string, configDescription string) {
+	t.Helper()
+	config, err := instrumentConfig(generated, "127.0.0.1:12345")
+	if err != nil {
+		t.Fatalf("instrumentConfig(): %v", err)
+	}
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(configPath, config, 0o600); err != nil {
+		t.Fatalf("write generated config: %v", err)
+	}
+	output, err := exec.Command(binaryPath, "run", "-test", "-c", configPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("bundled Xray rejected %s config: %v: %s", configDescription, err, strings.TrimSpace(string(output)))
 	}
 }

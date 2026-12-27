@@ -16,7 +16,7 @@ var bundledAssets embed.FS
 const (
 	bundledAssetsDirectory = "assets"
 	xrayCacheDirectory     = "zirgozar"
-	xrayVersion            = "xray-v26.11.9"
+	xrayVersion            = "xray-v26.12.22"
 	xrayBinaryName         = "xray"
 	xrayWindowsBinaryName  = "xray.exe"
 )

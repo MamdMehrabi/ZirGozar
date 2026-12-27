@@ -1,6 +1,7 @@
 package xray
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net"
 	"testing"
@@ -21,6 +22,12 @@ func TestCheckServerLatency(t *testing.T) {
 	}
 	if latency < 0 {
 		t.Fatalf("latency = %d, want non-negative duration", latency)
+	}
+
+	vmessProfile := fmt.Sprintf(`{"add":"127.0.0.1","port":%d,"id":"11111111-1111-4111-8111-111111111111"}`, port)
+	vmessURI := "vmess://" + base64.StdEncoding.EncodeToString([]byte(vmessProfile))
+	if _, err := CheckServerLatency(vmessURI); err != nil {
+		t.Fatalf("CheckServerLatency(VMess): %v", err)
 	}
 }
 
